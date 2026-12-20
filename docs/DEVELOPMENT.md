@@ -256,6 +256,7 @@ HuaSideload/               the iPhone app (SwiftUI)
   HuaweiSession.swift      request/response, encryption, file upload state machine, P2P
   WatchLink.swift          CoreBluetooth, pairing, install/remove, music upload, privacy, features
   BluetoothWriteQueue.swift  holds writes back while the iPhone's Bluetooth buffer is full
+  CommandRunner.swift      one watch command at a time; a dropped connection cancels it
   WatchAppCatalog.swift    finds the bundled .bin files, derives the messaging identity from the profile
   WatchAppBridge.swift     JSON messaging with a watch app
   WatchFeature.swift       plugin API

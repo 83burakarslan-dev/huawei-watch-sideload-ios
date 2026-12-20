@@ -130,8 +130,11 @@ final class WatchLink: NSObject, ObservableObject {
     let speaker = WatchSpeaker()
     private var bridges: [String: WatchAppBridge] = [:]
 
+    private lazy var commands = CommandRunner { [weak self] in self?.busy = $0 }
+
     // Reconnect and pair again automatically when the connection drops
     private var wantsConnection = false
+    private var failedConnects = 0
     // The watch whose details are on screen (forgetWatchDetails)
     private var shownWatch: UUID?
     private var scanTimer: Task<Void, Never>?
@@ -319,6 +322,7 @@ final class WatchLink: NSObject, ObservableObject {
         device.peripheral.delegate = self
         isConnecting = true
         wantsConnection = true
+        failedConnects = 0
         if shownWatch != device.id { forgetWatchDetails() }
         shownWatch = device.id
         UserDefaults.standard.set(device.id.uuidString, forKey: Self.lastWatchKey)
@@ -359,6 +363,7 @@ final class WatchLink: NSObject, ObservableObject {
 
     // On launch, connect to the last used watch automatically
     private func reconnectLastWatch() {
+        failedConnects = 0
         // Relaunched by iOS with the watch restored (centralManager(_:willRestoreState:)): pick the connection up again
         if let restored = peripheral, wantsConnection, !huaweiChannelReady, !isConnecting {
             if restored.state == .connected {
@@ -371,8 +376,11 @@ final class WatchLink: NSObject, ObservableObject {
                 append(.info, L("Reconnecting to the watch with a fresh link…", "Saate yeni bir bağlantıyla yeniden bağlanılıyor…"))
                 central.cancelPeripheralConnection(restored)
             } else {
-                isConnecting = true
-                central.connect(restored)
+                // Peripherals can become invalid while Bluetooth is off (CBCentralManager.h), so ask for it again
+                let watch = central.retrievePeripherals(withIdentifiers: [restored.identifier]).first ?? restored
+                watch.delegate = self
+                peripheral = watch
+                connectAgain(watch)
             }
             return
         }
@@ -382,11 +390,63 @@ final class WatchLink: NSObject, ObservableObject {
         peripheral = known
         known.delegate = self
         wantsConnection = true
-        isConnecting = true
         shownWatch = known.identifier
         append(.info, L("Reconnecting to the last watch: ", "Son saate otomatik bağlanılıyor: ") + (known.name ?? "watch"))
-        // No timeout: iOS connects as soon as the watch is in range
-        central.connect(known)
+        connectAgain(known)
+    }
+
+    // No timeout: iOS connects as soon as the watch is in range. With Bluetooth off iOS ignores the request, so then
+    // it waits for centralManagerDidUpdateState
+    private func connectAgain(_ watch: CBPeripheral) {
+        guard central.state == .poweredOn else { return }
+        isConnecting = true
+        central.connect(watch)
+    }
+
+    // "The failure of a connection is atypical and usually indicative of a transient issue" (CBCentralManager.h):
+    // try again after 2, 4, 8, 16 and 30 s
+    private func retryFailedConnect(_ watch: CBPeripheral) {
+        guard failedConnects < 5 else {
+            append(.error, "Still no connection. Tap Find watch to try again.")
+            return
+        }
+        failedConnects += 1
+        let wait = min(30, 1 << failedConnects)
+        append(.info, "Trying again in \(wait) s…")
+        inBackground("Reconnect") {
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, self.wantsConnection, !self.isConnecting, self.connectedName == nil,
+                  self.peripheral?.identifier == watch.identifier else { return }
+            self.connectAgain(watch)
+        }
+    }
+
+    // Bluetooth went off: the connection, a pending connect and the scan are gone (CBCentralManager.h). Clear them, so
+    // reconnectLastWatch() starts again once Bluetooth is back
+    private func bluetoothStopped() {
+        isScanning = false
+        scanTimer?.cancel()
+        isConnecting = false
+        guard connectedName != nil else { return }
+        append(.error, "Connection lost: Bluetooth is off")
+        connectionLost()
+    }
+
+    private func connectionLost() {
+        let wasPairing = ![PairingStage.none, .channelReady].contains(pairingStage)
+        resetConnectionState()
+        if wasPairing { pairingStage = .connectionLost }
+    }
+
+    // After a reset the watch has no pairing with this iPhone any more, but iOS still has one, and every connect fails
+    // until the user removes it. Connecting again doesn't help, so say what does
+    private func pairingWasRemoved(_ error: Error?) -> Bool {
+        guard (error as? CBError)?.code == .peerRemovedPairingInformation else { return false }
+        let why = L("The watch has deleted its pairing with this iPhone (e.g. after a reset). In iOS Settings > Bluetooth, forget the watch, then pair again.",
+                    "Saat bu iPhone ile eşleşmesini silmiş (ör. sıfırlamadan sonra). iOS Ayarlar > Bluetooth'ta saati unut, sonra tekrar eşleş.")
+        pairingStage = .failed(why)
+        append(.error, why)
+        return true
     }
 
     // What was read from the watch and stays on screen after a disconnect; another watch must not show it
@@ -437,6 +497,7 @@ final class WatchLink: NSObject, ObservableObject {
         writeQueueTimer = nil
         parser.reset()
         session.reset()
+        commands.cancel()
     }
 
     // MARK: - Watch commands
@@ -452,6 +513,9 @@ final class WatchLink: NSObject, ObservableObject {
                 self.pairingStage = .channelReady
                 self.needsWatchMAC = true
                 throw HuaweiSessionError.needsWatchMAC
+            } catch HuaweiSessionError.disconnected {
+                // The stage already says "connection lost" (didDisconnectPeripheral), not "pairing failed"
+                throw HuaweiSessionError.disconnected
             } catch {
                 if case HuaweiAuthError.pairingReplaced = error {
                     self.pairingStage = .failed(String(describing: error))
@@ -702,7 +766,7 @@ final class WatchLink: NSObject, ObservableObject {
                 }
                 self.append(.success, L("Uploaded to the watch: \(meta.title)", "Saate yüklendi: \(meta.title)"))
                 // Give the watch a moment to add the song to its library
-                try? await Task.sleep(for: .seconds(2))
+                try await CommandRunner.pause(.seconds(2))
             }
             self.musicStorage = try? await session.musicStorage()
         }
@@ -753,9 +817,10 @@ final class WatchLink: NSObject, ObservableObject {
         run(L("Deleting \(title)…", "\(title) siliniyor…")) { session in
             defer { self.deletingFace = nil }
             let code = try await session.deleteWatchFace(fileName: face.fileName)
-            let faces = (try? await session.installedWatchFaces()) ?? self.watchFacesOnWatch
-            self.watchFacesOnWatch = faces
-            let gone = !faces.contains { $0.name == face.name }
+            let faces = try? await session.installedWatchFaces()
+            if let faces { self.watchFacesOnWatch = faces }
+            // Without the list only the watch's answer counts
+            let gone = faces.map { !$0.contains { $0.name == face.name } } ?? WatchFaceService.operationSucceeded(code)
             if gone {
                 self.append(.success, L("Watch face deleted: \(title)", "Kadran silindi: \(title)"))
                 self.faceListStatus = AppInstallStatus(text: L("\(title) deleted from the watch", "\(title) saatten silindi"), ok: true)
@@ -793,13 +858,13 @@ final class WatchLink: NSObject, ObservableObject {
             defer {
                 self.removingPackage = nil
                 if self.appInstallStatus?.ok == nil {
-                    self.appInstallStatus = AppInstallStatus(text: L("\(title) could not be removed", "\(title) kaldırılamadı"), ok: false)
+                    self.appInstallStatus = Self.unfinished(L("\(title) could not be removed", "\(title) kaldırılamadı"))
                 }
             }
             self.lastInstallStatus = nil
             try await session.deleteApp(package)
             for _ in 0..<10 where self.lastInstallStatus != 105 && self.lastInstallStatus != 106 {
-                try? await Task.sleep(for: .milliseconds(500))
+                try await CommandRunner.pause(.milliseconds(500))
             }
             let apps = try? await session.installedApps()
             if let apps {
@@ -812,7 +877,7 @@ final class WatchLink: NSObject, ObservableObject {
                 self.appInstallStatus = AppInstallStatus(text: L("The watch did not remove \(title)", "Saat \(title) uygulamasını kaldırmadı"), ok: false,
                                                          hint: L("Check the package name (bundleName in config.json).",
                                                                  "Paket adını kontrol et (config.json'daki bundleName)."))
-            } else {
+            } else if self.lastInstallStatus == 105 || apps != nil {
                 self.append(.success, L("Removed from the watch: \(title)", "Saatten kaldırıldı: \(title)"))
                 self.appInstallStatus = AppInstallStatus(text: L("\(title) removed from the watch", "\(title) saatten kaldırıldı"), ok: true)
             }
@@ -881,7 +946,7 @@ final class WatchLink: NSObject, ObservableObject {
                 self.watchAppProgress = nil
                 self.installingPackage = nil
                 if self.appInstallStatus?.ok == nil {
-                    self.appInstallStatus = AppInstallStatus(text: L("\(app.name) could not be installed", "\(app.name) kurulamadı"), ok: false)
+                    self.appInstallStatus = Self.unfinished(L("\(app.name) could not be installed", "\(app.name) kurulamadı"))
                 }
             }
             self.append(.info, "\(app.name): \(app.package) \(app.version), \(app.data.count) \(L("bytes", "bayt"))")
@@ -897,7 +962,7 @@ final class WatchLink: NSObject, ObservableObject {
             self.appInstallStatus = AppInstallStatus(text: L("The watch is installing \(app.name)…", "Saat \(app.name) uygulamasını kuruyor…"), ok: nil)
             // Wait up to 90 s for the watch to report 102 (installed) or 103 (failed)
             for _ in 0..<90 where self.lastInstallStatus != 102 && self.lastInstallStatus != 103 {
-                try? await Task.sleep(for: .seconds(1))
+                try await CommandRunner.pause(.seconds(1))
             }
             if let apps = try? await session.installedApps() {
                 self.installedApps = apps
@@ -919,6 +984,15 @@ final class WatchLink: NSObject, ObservableObject {
                 self.appInstallStatus = AppInstallStatus(text: L("\(app.name) installed", "\(app.name) kuruldu"), ok: true)
             }
         }
+    }
+
+    // An install or removal that ended without a result. When the connection dropped (the command was cancelled), the
+    // watch may have finished it on its own
+    private static func unfinished(_ failure: String) -> AppInstallStatus {
+        AppInstallStatus(text: Task.isCancelled
+                         ? L("Connection lost before the watch answered. Connect again and check the list.",
+                             "Saat cevap vermeden bağlantı koptu. Yeniden bağlanıp listeye bak.")
+                         : failure, ok: false)
     }
 
     // The OpenHarmony lite installer (gt_bundle_installer.cpp) reports 10% before the signature and profile check and 50%
@@ -1040,7 +1114,7 @@ final class WatchLink: NSObject, ObservableObject {
                 var outcome = WatchFaceInstallCheck.Outcome.notFound
                 var nextListCheck = started.addingTimeInterval(4)
                 while Date().timeIntervalSince(started) < 90 {
-                    try? await Task.sleep(for: .milliseconds(500))
+                    try await CommandRunner.pause(.milliseconds(500))
                     let confirm = self.faceConfirms[faceName] ?? self.lastFaceConfirm
                     if confirm != nil, self.watchFaceStage == .transferred { self.setFaceStage(.confirmedByWatch) }
                     guard Date() >= nextListCheck || (confirm != nil && listChecks == 0) else { continue }
@@ -1229,7 +1303,7 @@ final class WatchLink: NSObject, ObservableObject {
                 self.photoFaceStatus = L("Waiting for the watch to ask for the photo…", "Saatin fotoğrafı istemesi bekleniyor…")
                 let deadline = Date().addingTimeInterval(180)
                 while !self.pendingPhotoFiles.isEmpty && Date() < deadline {
-                    try await Task.sleep(for: .milliseconds(500))
+                    try await CommandRunner.pause(.milliseconds(500))
                 }
                 if self.pendingPhotoFiles.isEmpty {
                     self.photoFaceDone = true
@@ -1355,16 +1429,7 @@ final class WatchLink: NSObject, ObservableObject {
     }
 
     private func run(_ label: String, _ work: @escaping (HuaweiSession) async throws -> Void) {
-        guard busy == nil else { return }
-        busy = label
-        Task {
-            do {
-                try await work(session)
-            } catch {
-                append(.error, "\(error)")
-            }
-            busy = nil
-        }
+        commands.run(label, { try await work(self.session) }, failed: { self.append(.error, "\($0)") })
     }
 
     // MARK: - Writing
@@ -1511,7 +1576,11 @@ extension WatchLink: @preconcurrency CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         bluetoothManagerState = central.state
         append(.info, "Bluetooth: \(bluetoothState)")
-        if central.state == .poweredOn { reconnectLastWatch() }
+        if central.state == .poweredOn {
+            reconnectLastWatch()
+        } else {
+            bluetoothStopped()
+        }
     }
 
     func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
@@ -1536,8 +1605,16 @@ extension WatchLink: @preconcurrency CBCentralManagerDelegate {
         upsert(peripheral, name: name, rssi: rssi, systemConnected: false, advertisesHuawei: services.contains(huaweiService))
     }
 
+    // Late callbacks of a watch the app has left must not touch the current connection
+    private func isCurrent(_ peripheral: CBPeripheral) -> Bool { peripheral.identifier == self.peripheral?.identifier }
+
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard isCurrent(peripheral) else {
+            central.cancelPeripheralConnection(peripheral)
+            return
+        }
         isConnecting = false
+        failedConnects = 0
         let name = peripheral.name ?? L("Unnamed device", "İsimsiz cihaz")
         connectedName = name
         append(.success, L("Connected: \(name). Discovering services…", "Bağlandı: \(name). Servisler aranıyor…"))
@@ -1545,25 +1622,25 @@ extension WatchLink: @preconcurrency CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard isCurrent(peripheral) else { return }
         isConnecting = false
         append(.error, L("Could not connect: ", "Bağlanamadı: ") + (error?.localizedDescription ?? L("unknown error", "bilinmeyen hata")))
+        guard !pairingWasRemoved(error), wantsConnection else { return }
+        retryFailedConnect(peripheral)
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard isCurrent(peripheral) else { return }
         isConnecting = false
-        let wasPairing = ![PairingStage.none, .channelReady].contains(pairingStage)
-        resetConnectionState()
-        if wasPairing { pairingStage = .connectionLost }
+        connectionLost()
         if let error {
             append(.error, L("Connection lost: ", "Bağlantı koptu: ") + error.localizedDescription)
         } else {
             append(.info, L("Disconnected", "Bağlantı kesildi"))
         }
-        if wantsConnection {
+        if wantsConnection, !pairingWasRemoved(error) {
             append(.info, L("Trying to reconnect…", "Yeniden bağlanmaya çalışılıyor…"))
-            self.peripheral = peripheral
-            isConnecting = true
-            central.connect(peripheral)
+            connectAgain(peripheral)
         } else {
             self.peripheral = nil
         }
