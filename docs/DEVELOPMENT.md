@@ -255,6 +255,7 @@ HuaSideload/               the iPhone app (SwiftUI)
   HuaweiFeatures.swift     services: music 0x25, file upload 0x28, apps 0x2A, P2P 0x34
   HuaweiSession.swift      request/response, encryption, file upload state machine, P2P
   WatchLink.swift          CoreBluetooth, pairing, install/remove, music upload, privacy, features
+  BluetoothWriteQueue.swift  holds writes back while the iPhone's Bluetooth buffer is full
   WatchAppCatalog.swift    finds the bundled .bin files, derives the messaging identity from the profile
   WatchAppBridge.swift     JSON messaging with a watch app
   WatchFeature.swift       plugin API

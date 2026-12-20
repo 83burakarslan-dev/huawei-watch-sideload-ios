@@ -121,6 +121,8 @@ final class WatchLink: NSObject, ObservableObject {
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
     private var writeCharacteristic: CBCharacteristic?
+    private var writeQueue = BluetoothWriteQueue()
+    private var writeQueueTimer: Task<Void, Never>?
     private var servicesAwaitingCharacteristics = 0
     private let parser = HuaweiPacketParser()
     private var session: HuaweiSession!
@@ -402,6 +404,9 @@ final class WatchLink: NSObject, ObservableObject {
         appInstallStatus = nil
         musicStorage = nil
         servicesAwaitingCharacteristics = 0
+        writeQueue = BluetoothWriteQueue()
+        writeQueueTimer?.cancel()
+        writeQueueTimer = nil
         parser.reset()
         session.reset()
     }
@@ -1351,13 +1356,25 @@ final class WatchLink: NSObject, ObservableObject {
             append(.error, L("The Huawei channel is not ready", "Huawei kanalı hazır değil"))
             return
         }
+        writeQueue.add(frame, limit: peripheral.maximumWriteValueLength(for: writeType(characteristic)))
+        flushWrites()
+    }
+
+    private func flushWrites(force: Bool = false) {
+        guard let peripheral, let characteristic = writeCharacteristic else { return }
         let type = writeType(characteristic)
-        let maxChunk = peripheral.maximumWriteValueLength(for: type)
-        var offset = 0
-        while offset < frame.count {
-            let end = min(offset + maxChunk, frame.count)
-            peripheral.writeValue(Data(frame[offset..<end]), for: characteristic, type: type)
-            offset = end
+        writeQueue.flush(while: { force || type == .withResponse || peripheral.canSendWriteWithoutResponse }) {
+            peripheral.writeValue($0, for: characteristic, type: type)
+        }
+        writeQueueTimer?.cancel()
+        writeQueueTimer = nil
+        guard writeQueue.waiting > 0 else { return }
+        // peripheralIsReady(toSendWriteWithoutResponse:) goes on from here. Should it never come, write on after 5 s
+        // without asking rather than leaving the transfer stuck
+        writeQueueTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.flushWrites(force: !peripheral.canSendWriteWithoutResponse)
         }
     }
 
@@ -1577,6 +1594,10 @@ extension WatchLink: @preconcurrency CBPeripheralDelegate {
                 append(.info, L("Not paired yet. Start with 'Pair'.", "Henüz eşleşme yok. 'Eşleş' ile başla."))
             }
         }
+    }
+
+    func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        flushWrites()
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {

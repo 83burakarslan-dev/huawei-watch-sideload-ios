@@ -13,7 +13,7 @@ let package = Package(
             exclude: ["Assets.xcassets"],
             sources: ["HiChainJSON.swift", "HuaweiProtocol.swift", "Localization.swift", "Translations.swift", "PairingSetup.swift",
                       "WatchFaceSupport.swift", "WatchFacePackage.swift", "CredentialStore.swift", "HWTAnalyzer.swift",
-                      "HuaweiAuth.swift", "HiChainLite.swift"]
+                      "HuaweiAuth.swift", "HiChainLite.swift", "BluetoothWriteQueue.swift"],
         ),
         .testTarget(
             name: "HuaSideloadParsingTests",
