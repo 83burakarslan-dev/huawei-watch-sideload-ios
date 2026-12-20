@@ -163,6 +163,12 @@ final class HuaweiSession {
         pending.forEach { $0.continuation.resume(throwing: HuaweiSessionError.disconnected) }
     }
 
+    // Read again when pairing; cleared when the user picks another watch
+    func forgetIdentity() {
+        watchUDID = nil
+        negotiationMAC = nil
+    }
+
     func hasAuthToken(for watch: String) -> Bool {
         store.authToken(for: watch) != nil || liteCredential("pin", watch: watch) != nil
             || CredentialStore.shared.secure.read("legacy.bonded." + watch) != nil

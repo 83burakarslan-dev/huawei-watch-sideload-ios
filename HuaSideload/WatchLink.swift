@@ -132,6 +132,9 @@ final class WatchLink: NSObject, ObservableObject {
 
     // Reconnect and pair again automatically when the connection drops
     private var wantsConnection = false
+    // The watch whose details are on screen (forgetWatchDetails)
+    private var shownWatch: UUID?
+    private var scanTimer: Task<Void, Never>?
     private static let lastWatchKey = "lastWatch"
     // Send the setup messages after pairing (PairingSetup). Off by default, see pair()
     static let pairingSetupKey = "HuaSideloadPairingSetup"
@@ -257,14 +260,18 @@ final class WatchLink: NSObject, ObservableObject {
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
         isScanning = true
         append(.info, L("Scanning for nearby devices (15 s)…", "Çevredeki cihazlar taranıyor (15 sn)…"))
-        Task { [weak self] in
+        scanTimer?.cancel()
+        scanTimer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(15))
+            // Cancelled: the timer of an earlier scan must not end the current one
+            guard !Task.isCancelled else { return }
             self?.stopScan()
         }
     }
 
     func stopScan() {
         guard isScanning else { return }
+        scanTimer?.cancel()
         central.stopScan()
         isScanning = false
         append(.info, L("Scan finished: \(devices.count) devices, \(devices.filter(\.looksHuawei).count) look like Huawei", "Tarama bitti: \(devices.count) cihaz, \(devices.filter(\.looksHuawei).count) tanesi Huawei gibi görünüyor"))
@@ -312,6 +319,8 @@ final class WatchLink: NSObject, ObservableObject {
         device.peripheral.delegate = self
         isConnecting = true
         wantsConnection = true
+        if shownWatch != device.id { forgetWatchDetails() }
+        shownWatch = device.id
         UserDefaults.standard.set(device.id.uuidString, forKey: Self.lastWatchKey)
         append(.info, L("Connecting to \(device.name)…", "\(device.name) cihazına bağlanılıyor…"))
         central.connect(device.peripheral)
@@ -374,9 +383,24 @@ final class WatchLink: NSObject, ObservableObject {
         known.delegate = self
         wantsConnection = true
         isConnecting = true
+        shownWatch = known.identifier
         append(.info, L("Reconnecting to the last watch: ", "Son saate otomatik bağlanılıyor: ") + (known.name ?? "watch"))
         // No timeout: iOS connects as soon as the watch is in range
         central.connect(known)
+    }
+
+    // What was read from the watch and stays on screen after a disconnect; another watch must not show it
+    private func forgetWatchDetails() {
+        watchUDID = nil
+        developerUDID = nil
+        session.forgetIdentity()
+        healthTotals = nil
+        healthSamples = []
+        healthUpdated = nil
+        healthError = nil
+        photoFaceSettings = nil
+        photoFaceStatus = nil
+        photoFaceDone = false
     }
 
     private func resetConnectionState() {
@@ -404,6 +428,10 @@ final class WatchLink: NSObject, ObservableObject {
         appInstallStatus = nil
         musicStorage = nil
         servicesAwaitingCharacteristics = 0
+        heartStreaming = false
+        heartRate = nil
+        lastRR = nil
+        recentBPM = []
         writeQueue = BluetoothWriteQueue()
         writeQueueTimer?.cancel()
         writeQueueTimer = nil
@@ -1491,6 +1519,7 @@ extension WatchLink: @preconcurrency CBCentralManagerDelegate {
         peripheral = restored
         restored.delegate = self
         wantsConnection = true
+        shownWatch = restored.identifier
         append(.info, L("iOS relaunched the app in the background for the watch", "iOS uygulamayı saat için arka planda yeniden açtı"))
     }
 
