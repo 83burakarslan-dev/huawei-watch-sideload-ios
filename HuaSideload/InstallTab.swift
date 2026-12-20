@@ -194,7 +194,7 @@ struct InstallTab: View {
                 if let progress = link.watchAppProgress, link.busy != nil {
                     HStack(spacing: 10) {
                         ProgressView(value: progress)
-                        Text("%\(Int(progress * 100))")
+                        Text(percentText(progress))
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .frame(minWidth: 40, alignment: .trailing)
@@ -597,7 +597,7 @@ struct StatusCard: View {
                 if let progress {
                     HStack(spacing: 8) {
                         ProgressView(value: min(max(progress, 0), 1))
-                        Text("\(Int(progress * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Text(percentText(progress)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
                 }
                 if let detail {

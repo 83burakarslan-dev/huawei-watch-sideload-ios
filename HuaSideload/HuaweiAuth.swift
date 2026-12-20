@@ -84,7 +84,7 @@ enum HCrypto {
         var outLength = 0
         let status = CCCrypt(operation, CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding),
                              key, key.count, iv, data, data.count, &out, out.count, &outLength)
-        guard status == kCCSuccess else { throw HuaweiAuthError.crypto("CBC durum kodu \(status)") }
+        guard status == kCCSuccess else { throw HuaweiAuthError.crypto("CBC status \(status)") }
         return Array(out.prefix(outLength))
     }
 }

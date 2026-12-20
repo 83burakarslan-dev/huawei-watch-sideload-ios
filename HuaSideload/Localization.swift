@@ -171,3 +171,9 @@ enum AppInfo {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "HuaSideload"
     }
 }
+
+/// "45%", in Turkish "%45"
+func percentText(_ fraction: Double) -> String {
+    let percent = Int(fraction * 100)
+    return AppLanguage.current == .turkish ? "%\(percent)" : "\(percent)%"
+}

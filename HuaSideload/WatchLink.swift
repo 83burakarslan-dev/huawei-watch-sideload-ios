@@ -713,7 +713,7 @@ final class WatchLink: NSObject, ObservableObject {
         do {
             let supported = try await session.supportedCommands(asked)
             for (service, commands) in supported.sorted(by: { $0.key < $1.key }) {
-                append(.info, String(format: "Servis 0x%02X destekli komutlar: ", service) + commands.map { String(format: "%02X", $0) }.joined(separator: " "))
+                append(.info, String(format: "Service 0x%02X, supported commands: ", service) + commands.map { String(format: "%02X", $0) }.joined(separator: " "))
             }
         } catch {
             append(.error, "Supported commands: \(error)")

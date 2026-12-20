@@ -12,14 +12,15 @@ enum MusicControl {
     enum Button: UInt8 {
         case play = 1, pause, previous, next, volumeUp, volumeDown
 
+        // For the log, which is always English
         var name: String {
             switch self {
-            case .play: return "▶ oynat"
-            case .pause: return "⏸ duraklat"
-            case .previous: return "⏮ geri"
-            case .next: return "⏭ ileri"
-            case .volumeUp: return "ses +"
-            case .volumeDown: return "ses −"
+            case .play: return "▶ play"
+            case .pause: return "⏸ pause"
+            case .previous: return "⏮ previous"
+            case .next: return "⏭ next"
+            case .volumeUp: return "volume +"
+            case .volumeDown: return "volume −"
             }
         }
     }
