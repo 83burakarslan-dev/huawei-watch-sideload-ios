@@ -48,7 +48,8 @@ enum WatchAppCatalog {
                   offset + 8 <= bytes.count else { break }
             let length = bytes[offset..<(offset + 8)].reduce(0) { $0 << 8 | Int($1) }
             offset += 8
-            guard length >= 0, offset + length <= bytes.count else { break }
+            // Compared this way round: a damaged file can hold a length that overflows when added to the offset
+            guard length >= 0, length <= bytes.count - offset else { break }
             if fileName == "config.json", path.isEmpty,
                let json = try? JSONSerialization.jsonObject(with: Data(bytes[offset..<(offset + length)])) as? [String: Any] {
                 if let app = json["app"] as? [String: Any], let v = app["version"] as? [String: Any] {
@@ -72,7 +73,7 @@ enum WatchAppCatalog {
         guard offset + 4 <= bytes.count else { return nil }
         let length = bytes[offset..<(offset + 4)].reduce(0) { $0 << 8 | Int($1) }
         offset += 4
-        guard (allowEmpty ? length >= 0 : length > 0), offset + length <= bytes.count else { return nil }
+        guard (allowEmpty ? length >= 0 : length > 0), length <= bytes.count - offset else { return nil }
         defer { offset += length }
         return String(decoding: bytes[offset..<(offset + length)], as: UTF8.self)
     }

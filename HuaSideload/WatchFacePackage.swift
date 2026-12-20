@@ -138,6 +138,8 @@ struct ZipArchive {
         case 0:
             return data
         case 8:
+            // A damaged file can claim up to 4 GB; a watch face is a few MB
+            guard !data.isEmpty, entry.size <= 200 << 20 else { return nil }
             // COMPRESSION_ZLIB is raw DEFLATE (RFC 1951), which is what zip uses
             var output = [UInt8](repeating: 0, count: max(entry.size, 1))
             let written = data.withUnsafeBufferPointer { source in
