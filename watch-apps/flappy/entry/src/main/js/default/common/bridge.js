@@ -15,6 +15,7 @@ var wearengine = null;
 var api = null;
 var ready = false;
 var starting = false;
+var failed = false;
 var listener = null;
 var queue = [];
 
@@ -64,6 +65,20 @@ function deliver(item) {
     }
 }
 
+// No connection: the waiting messages fail instead of staying in the queue; start() can be called again
+function giveUp(report, problem) {
+    starting = false;
+    failed = true;
+    var pending = queue;
+    queue = [];
+    for (var i = 0; i < pending.length; i++) {
+        if (pending[i].done) {
+            pending[i].done(false);
+        }
+    }
+    report(problem);
+}
+
 // Short pauses between the steps: the screen is drawn first, and if the watch hangs in a call you can see which one
 function start(report) {
     report = report || noop;
@@ -71,6 +86,7 @@ function start(report) {
         return;
     }
     starting = true;
+    failed = false;
     later(function () {
         try {
             wearengine = requireModule('@system.wearengine');
@@ -103,13 +119,13 @@ function start(report) {
             later(function () {
                 api = version >= 401 && wearengine ? wearengine : (typeof FeatureAbility !== 'undefined' ? FeatureAbility : wearengine);
                 if (!api) {
-                    report('no messaging API');
+                    giveUp(report, 'no messaging API');
                     return;
                 }
                 try {
                     api.subscribeMsg({ success: receive, fail: noop });
                 } catch (e) {
-                    report('cannot subscribe');
+                    giveUp(report, 'cannot subscribe');
                     return;
                 }
                 ready = true;
@@ -132,6 +148,10 @@ export default {
     send: function (message, done) {
         if (ready) {
             deliver({ message: message, done: done });
+        } else if (failed) {
+            if (done) {
+                done(false);
+            }
         } else {
             queue.push({ message: message, done: done });
         }
