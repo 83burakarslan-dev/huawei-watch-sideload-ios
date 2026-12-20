@@ -79,9 +79,11 @@ final class HuaweiSession {
         var fileId: UInt8 = 0
         var unitSize = 0
         var encrypt = true
-        var lastActivity = Date()
     }
     private var upload: Upload?
+    // Give up on an upload when the watch asks for nothing for this long
+    var uploadTimeout = Duration.seconds(35)
+    private var uploadTimer: Task<Void, Never>?
 
     // Post-upload trace (UploadTrace): from the last chunk on, every packet in and out is logged as service/command
     // and tag lengths, plus unhandled packets, so the log shows where the watch stops after a transfer
@@ -175,6 +177,15 @@ final class HuaweiSession {
         isPaired = false
         sessionKey = nil
     }
+
+#if DEBUG
+    // Unit tests start from a paired session instead of a whole pairing
+    func startPaired(link: LinkInfo, key: [UInt8]) {
+        self.link = link
+        sessionKey = key
+        isPaired = true
+    }
+#endif
 
     // MARK: - Incoming packets
 
@@ -989,11 +1000,12 @@ final class HuaweiSession {
                     finishUpload(error)
                 }
             }
-            watchUploadTimeout()
+            restartUploadTimer()
         }
     }
 
     private func finishUpload(_ error: Error?) {
+        uploadTimer?.cancel()
         guard let current = upload else { return }
         upload = nil
         if let error {
@@ -1003,22 +1015,19 @@ final class HuaweiSession {
         }
     }
 
-    // Give up if the watch asks for nothing for 30 s
-    private func watchUploadTimeout() {
-        Task { [weak self] in
-            while let self, let current = self.upload {
-                try? await Task.sleep(for: .seconds(5))
-                if Date().timeIntervalSince(current.lastActivity) > 30 {
-                    self.finishUpload(HuaweiSessionError.timeout(L("File upload", "Dosya yükleme")))
-                    return
-                }
-            }
+    // Starts over with every message from the watch about the upload
+    private func restartUploadTimer() {
+        uploadTimer?.cancel()
+        uploadTimer = Task { [weak self, uploadTimeout] in
+            try? await Task.sleep(for: uploadTimeout)
+            guard !Task.isCancelled else { return }
+            self?.finishUpload(HuaweiSessionError.timeout(L("File upload", "Dosya yükleme")))
         }
     }
 
     private func handleUpload(_ command: UInt8, _ tlv: HuaweiTLV) {
         guard var current = upload else { return }
-        current.lastActivity = Date()
+        restartUploadTimer()
         switch command {
         case FileUpload.Command.hash:
             current.fileId = tlv.value(0x01)?.first ?? 0
