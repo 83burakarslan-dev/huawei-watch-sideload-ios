@@ -208,7 +208,7 @@ struct InstallTab: View {
             }
         }
         .sheet(item: $editingPhoto) { item in
-            PhotoFaceEditor(photo: item.image) { link.sendPhotoFace($0) }
+            PhotoFaceEditor(photo: item.image, screen: link.photoFaceScreen) { link.sendPhotoFace($0) }
         }
     }
 

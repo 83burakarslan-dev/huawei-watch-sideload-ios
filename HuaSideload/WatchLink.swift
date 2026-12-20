@@ -1280,25 +1280,30 @@ final class WatchLink: NSObject, ObservableObject {
 
     // MARK: - Photo watch face
 
+    // The watch's screen in pixels (a GT 3 SE's until the watch has told its own)
+    var photoFaceScreen: CGSize {
+        guard let params = watchFaceParams, params.width > 0, params.height > 0 else { return CGSize(width: 466, height: 466) }
+        return CGSize(width: params.width, height: params.height)
+    }
+
     func sendPhotoFace(_ photo: UIImage) {
         photoFaceDone = false
         run(L("Photo watch face…", "Fotoğraf kadranı…")) { session in
             do {
                 self.photoFaceStatus = L("Preparing the photo…", "Fotoğraf hazırlanıyor…")
                 if self.watchFaceParams == nil { self.watchFaceParams = try? await session.watchFaceParams() }
-                let width = self.watchFaceParams?.width ?? 0, height = self.watchFaceParams?.height ?? 0
-                let size = (width > 0 && height > 0) ? (width, height) : (466, 466)
+                let width = Int(self.photoFaceScreen.width), height = Int(self.photoFaceScreen.height)
                 let current = try await session.rawRequest(WatchFaceService.serviceId, PhotoWatchFace.readCommand,
                                                            PhotoWatchFace.readRequest(), label: L("Photo watch face settings", "Fotoğraf kadranı ayarları"))
                 var settings = current.map(PhotoWatchFace.parse) ?? PhotoWatchFace.Settings()
                 settings.photo.portrait = 0
                 self.photoFaceSettings = settings
                 let name = PhotoWatchFace.newPhotoName()
-                let fitted = PhotoWatchFace.fit(photo, width: size.0, height: size.1)
+                let fitted = PhotoWatchFace.fit(photo, width: width, height: height)
                 let bin = PhotoWatchFace.encode(fitted, option: settings.imageOption)
                 let png = PhotoWatchFace.png(fitted)
                 guard !bin.isEmpty, !png.isEmpty else { throw HuaweiAuthError.unexpected(L("could not read the photo", "fotoğraf okunamadı")) }
-                self.append(.info, "Photo face: image type \(settings.imageType), option \(settings.imageOption), \(size.0)x\(size.1)")
+                self.append(.info, "Photo face: image type \(settings.imageType), option \(settings.imageOption), \(width)x\(height)")
                 self.pendingPhotoFiles = [name: bin]
                 self.pendingPhotoPNG = [name: png]
                 self.photoWantsPNG = settings.imageType != 2

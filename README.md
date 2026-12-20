@@ -53,8 +53,8 @@ implementation. The app UI is available in **English, Turkish, Spanish, Catalan,
 - Battery and watch info, notifications to the watch
 - **Health:** live heart rate (every beat, straight from the watch), today's steps/calories/distance, heart rate and
   blood oxygen over the last 24 hours
-- **Photo watch face:** any photo from your library on the watch's built-in Gallery face, with a round crop
-  editor, time on top/bottom, steps/heart rate/battery… under it, or the photo alone; no debug profile and no signed
+- **Photo watch face:** any photo from your library on the watch's built-in Gallery face, with a crop
+  editor in the shape of your watch, time on top/bottom, steps/heart rate/battery… under it, or the photo alone; no debug profile and no signed
   `.hwt` needed (section 4.7)
 - **Installs custom watch faces** (any `.hwt`, e.g. from Huawei Theme Studio); no debug profile needed, two
   ready-made faces are bundled (section 4.6)
@@ -210,7 +210,7 @@ The face stays on the watch after you switch back to Huawei Health.
 ### 4.7 Photo watch face
 
 **Install → Photo watch face** puts any photo on the watch's own **Gallery** face: pick a photo, drag and pinch it
-into the circle, **Send**. The watch shows "Loading…" for a moment, then the photo. **Face layout** changes the
+into the frame (shaped like your watch's screen), **Send**. The watch shows "Loading…" for a moment, then the photo. **Face layout** changes the
 photo already on the watch, without sending it again:
 
 - **Show:** the photo with the time, or the photo only.
