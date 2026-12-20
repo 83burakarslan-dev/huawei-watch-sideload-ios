@@ -624,13 +624,23 @@ final class WatchLink: NSObject, ObservableObject {
         run(L("Reading…", "Okunuyor…")) { session in try await self.refreshInfo(session) }
     }
 
-    func sendMessage(_ text: String, title: String = "") {
+    // Why the last message didn't reach the watch
+    @Published private(set) var messageError: String?
+
+    func sendMessage(_ text: String, title: String = "", sent: @escaping () -> Void = {}) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, busy == nil else { return }
+        messageError = nil
         run(L("Sending…", "Gönderiliyor…")) { session in
-            try await session.sendNotification(title: title.isEmpty ? AppInfo.displayName : title, text: text)
+            do {
+                try await session.sendNotification(title: title.isEmpty ? AppInfo.displayName : title, text: text)
+            } catch {
+                self.messageError = L("Failed: \(error)", "Olmadı: \(error)")
+                throw error
+            }
             self.append(.success, L("Sent to the watch: \"\(text)\"", "Mesaj saate gönderildi: \"\(text)\""))
+            sent()
         }
     }
 

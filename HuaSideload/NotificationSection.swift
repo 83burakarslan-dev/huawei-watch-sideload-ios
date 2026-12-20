@@ -26,11 +26,12 @@ struct NotificationSection: View {
 
             Button {
                 focused = false
-                link.sendMessage(message, title: title)
-                sentAt = Date()
-                Task {
-                    try? await Task.sleep(for: .seconds(2))
-                    sentAt = nil
+                link.sendMessage(message, title: title) {
+                    sentAt = Date()
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        sentAt = nil
+                    }
                 }
             } label: {
                 Label(sentAt == nil ? L("Send to the watch", "Saate gönder") : L("Sent", "Gönderildi"),
@@ -42,6 +43,9 @@ struct NotificationSection: View {
             .tint(sentAt == nil ? .accentColor : .green)
             .disabled(!canSend)
             .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+            if let error = link.messageError {
+                Text(error).font(.footnote).foregroundStyle(.red)
+            }
         } header: {
             HStack {
                 Text(L("Notification", "Bildirim"))
