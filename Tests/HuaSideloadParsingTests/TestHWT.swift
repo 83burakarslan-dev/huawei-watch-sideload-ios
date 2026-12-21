@@ -4,7 +4,7 @@ import Foundation
 // Builds .hwt packages laid out like the real ones (see HWTAnalyzer): stored zip entries with real CRC-32s,
 // description.xml, com.huawei.watchface (watchface.bin + info + config + res/), ability.xml, hashCode, preview.
 enum TestHWT {
-    // The two real packages in the repository (WatchFaces/, made for HWHD09 = 466*466)
+    // The real packages in the repository (WatchFaces/, all made for HWHD09 = 466*466)
     static func sample(_ name: String) throws -> Data {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         return try Data(contentsOf: root.appendingPathComponent("WatchFaces").appendingPathComponent(name))

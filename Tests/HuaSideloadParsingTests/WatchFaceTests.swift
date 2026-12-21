@@ -57,6 +57,20 @@ final class WatchFaceTests: XCTestCase {
         XCTAssertEqual(face.files, ["ability.xml", "com.huawei.watchface", "description.xml", "hashCode", "preview/cover.jpg"])
     }
 
+    // Every face bundled into the app (WatchFaces/) must open without warnings
+    func testBundledFaces() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("WatchFaces")
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "hwt" }
+        XCTAssertFalse(files.isEmpty)
+        for file in files {
+            let face = try WatchFacePackage(hwt: Data(contentsOf: file))
+            XCTAssertEqual(face.warnings, [], file.lastPathComponent)
+            XCTAssertFalse(face.title.isEmpty, file.lastPathComponent)
+        }
+    }
+
     func testOlderPackageWithBinDirectly() throws {
         let face = try WatchFacePackage(hwt: Data(zip([("description.xml", description()), ("com.huawei.watchface", bin),
                                                        ("preview/cover.jpg", [1])])))
