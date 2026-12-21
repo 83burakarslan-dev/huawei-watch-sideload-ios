@@ -210,9 +210,9 @@ The face stays on the watch after you switch back to Huawei Health.
 
 **Example faces made with HuaSideload:**
 
-| <img src="docs/face-donen.png" width="120" alt="Donen watch face"> | <img src="docs/face-light-speed.png" width="120" alt="Light Speed watch face"> | <img src="docs/face-gauge.png" width="120" alt="Gauge watch face"> | <img src="docs/face-robot.png" width="120" alt="Robot watch face"> |
-|:---:|:---:|:---:|:---:|
-| Donen | Light Speed | Gauge | Robot |
+| <img src="docs/face-donen.png" width="120" alt="Donen watch face"> | <img src="docs/face-light-speed.png" width="120" alt="Light Speed watch face"> | <img src="docs/face-gauge.png" width="120" alt="Gauge watch face"> | <img src="docs/face-robot.png" width="120" alt="Robot watch face"> | <img src="docs/face-datasport.png" width="120" alt="DataSport watch face"> |
+|:---:|:---:|:---:|:---:|:---:|
+| Donen | Light Speed | Gauge | Robot | DataSport<br>by [yreisoglu](https://github.com/yreisoglu) |
 
 ---
 
