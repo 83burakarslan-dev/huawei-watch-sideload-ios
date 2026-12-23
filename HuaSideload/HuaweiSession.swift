@@ -866,9 +866,11 @@ final class HuaweiSession {
                 result.failed.append("\(name) (\(error))")
             }
         }
+        // In slices when a message does not fit in one, as Gadgetbridge sends them: the encrypted Agreements message is
+        // longer than a 244-byte slice, and as one frame it becomes a long BLE write that a Band 10 refuses (#17)
         func send(_ name: String, _ service: UInt8, _ command: UInt8, _ tlv: HuaweiTLV) async -> Result<HuaweiPacket, Error> {
             do {
-                return .success(try await request(service, command, tlv, label: name, timeout: 6))
+                return .success(try await request(service, command, tlv, label: name, sliced: true, timeout: 6))
             } catch {
                 return .failure(error)
             }
