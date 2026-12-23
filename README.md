@@ -87,6 +87,7 @@ implementation. The app UI is available in **English, Turkish, Spanish, Catalan,
 | HUAWEI WATCH GT 3 | – | Custom watch face | iOS 26.6.1 | [#5](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/5) |
 | HUAWEI WATCH GT 4 | 5.0.0.88 | Custom watch face | Needs the account setup (4.6) | [#6](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/6) |
 | HUAWEI Band 11 | 6.0.0.130 | Custom watch face (two bands) | Needs the account setup (4.6) | [#4](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/4) |
+| HUAWEI Band 10 | 5.0.0.167 | Pairing, watch info, custom watch face (368×194, with always-on display) | Needs the account setup (4.6) | [#17](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/17) |
 | HUAWEI WATCH FIT 4 / FIT 4 Pro | 6.1.0.117 | Pairing, watch info, file upload. App install failed with 103 at 10% | Probably the UDID, see the 103 note in section 5 | [#7](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/7) |
 | HUAWEI WATCH GT 2 Pro | – | Pairing, watch info, P2P messages to a watch app | Uses HiChain Lite pairing (experimental), added by [huydung1232007](https://github.com/huydung1232007/huawei-watch-sideload-ios) | Fork owner's tester |
 | HUAWEI WATCH GT 6 Pro | HarmonyOS 6.1 | Custom watch face with **Write over one** (4.6) | The photo watch face did not show up there (tried with 1.4) | [#12](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/12), [#15](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/15) |
@@ -200,7 +201,7 @@ pick the new face. It takes the old one's place; you can download the old one ag
 from [WristMirror](https://github.com/Escosis/WristMirror) and works on a GT 6 Pro
 ([#12](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/12), [#15](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/15)).
 
-**Newer watches and bands (e.g. Band 11, GT 4) reject the upload with error 100004** until the phone tells them the Huawei
+**Newer watches and bands (e.g. Band 10, Band 11, GT 4) reject the upload with error 100004** until the phone tells them the Huawei
 account they belong to: turn on **Send setup after pairing** on the **Watch** tab, enter the Huawei account ID the
 watch was set up with, then **Forget pairing** → **Pair** and install again
 ([#4](https://github.com/burak4arslan/huawei-watch-sideload-ios/issues/4),
@@ -264,6 +265,6 @@ on your watch.
 - The Bluetooth write queue and the reconnect fixes follow ideas from the versions of [huydung1232007](https://github.com/huydung1232007), [beli02](https://github.com/beli02) and [vitorhenriquesouza8-rgb](https://github.com/vitorhenriquesouza8-rgb).
 - [samuelf-dev](https://github.com/samuelf-dev) added the Spanish and Catalan translations.
 - [yreisoglu](https://github.com/yreisoglu) made the DataSport watch face in `WatchFaces/` and tried it on a GT 6 Pro.
-- Thanks to everyone who tried it on their own watch and reported back in the issues: [megger-cgfx](https://github.com/megger-cgfx), [arduinix52](https://github.com/arduinix52), [Sentiax](https://github.com/Sentiax), [miyuaoki0385](https://github.com/miyuaoki0385), [TalhaKarasu](https://github.com/TalhaKarasu), [macixovv](https://github.com/macixovv), [IEBsystems](https://github.com/IEBsystems), [mascotic](https://github.com/mascotic), [htthinh1999](https://github.com/htthinh1999), [MahmoudPayne](https://github.com/MahmoudPayne) and [J0KER-PR1EST](https://github.com/J0KER-PR1EST).
+- Thanks to everyone who tried it on their own watch and reported back in the issues: [megger-cgfx](https://github.com/megger-cgfx), [arduinix52](https://github.com/arduinix52), [Sentiax](https://github.com/Sentiax), [miyuaoki0385](https://github.com/miyuaoki0385), [TalhaKarasu](https://github.com/TalhaKarasu), [macixovv](https://github.com/macixovv), [IEBsystems](https://github.com/IEBsystems), [mascotic](https://github.com/mascotic), [htthinh1999](https://github.com/htthinh1999), [MahmoudPayne](https://github.com/MahmoudPayne), [J0KER-PR1EST](https://github.com/J0KER-PR1EST) and [guapo3266](https://github.com/guapo3266).
 
 HUAWEI, HarmonyOS and AppGallery are trademarks of Huawei Technologies Co., Ltd. This project is not affiliated with Huawei.
