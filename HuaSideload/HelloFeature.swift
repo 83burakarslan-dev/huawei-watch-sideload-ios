@@ -2,9 +2,15 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
+fileprivate struct GT4PanelCommand: Identifiable {
+    let id: String
+    let label: String
+    let title: String
+}
+
 // Original HelloFeature plus an opt-in, one-shot shortcut notification test.
-// V3: optional one-shot local notification for iOS notification automations.
-// No vehicle actions, tokens, arbitrary URLs or direct background shortcut execution.
+// V4: fixed, opt-in notification triggers for personal Shortcuts automations.
+// No vehicle keys, tokens, arbitrary URLs or direct vehicle API access.
 @MainActor
 final class HelloFeature: WatchFeature, ObservableObject {
     private weak var host: WatchFeatureHost?
@@ -15,6 +21,27 @@ final class HelloFeature: WatchFeature, ObservableObject {
     private var permissionRequest: UUID?
     @Published private(set) var status = "Test kapali."
 
+    // Only the installed GT4 package may request a fixed command. All vehicle commands
+    // require per-command user opt-in plus the session switch; test is harmless.
+    fileprivate static let panelCommands: [GT4PanelCommand] = [
+        .init(id: "test", label: "Kilit ekranı testi", title: "GT4 Kilit Testi"),
+        .init(id: "rear", label: "Arka bagajı aç", title: "GT4 V4 REAR"),
+        .init(id: "front", label: "Ön bagajı aç", title: "GT4 V4 FRONT"),
+        .init(id: "lock", label: "Kapıları kilitle", title: "GT4 V4 LOCK"),
+        .init(id: "unlock", label: "Kapı kilidini aç", title: "GT4 V4 UNLOCK"),
+        .init(id: "climate_on", label: "Klimayı aç", title: "GT4 V4 HVAC ON"),
+        .init(id: "climate_off", label: "Klimayı kapat", title: "GT4 V4 HVAC OFF"),
+        .init(id: "charge", label: "Şarj kapağını aç", title: "GT4 V4 CHARGE OPEN"),
+        .init(id: "flash", label: "Farları yakıp söndür", title: "GT4 V4 FLASH")
+    ]
+    @Published private(set) var panelEnabled = false
+    @Published private(set) var panelAllowed: Set<String> = ["test"]
+    @Published private(set) var panelStatus = "Panel kapalı."
+    private var panelPermission: UUID?
+    private var panelBusy = false
+    private var panelLastSend: TimeInterval?
+    private var panelSeen: [String: TimeInterval] = [:]
+
     var watchPackages: [String] { [] }
 
     func attach(to host: WatchFeatureHost) {
@@ -23,6 +50,9 @@ final class HelloFeature: WatchFeature, ObservableObject {
 
     func connectionLost() {
         disarm()
+        stopPanel()
+        panelAllowed = ["test"]
+        panelStatus = "Bağlantı kesildi. Güvenlik için panel kapatıldı."
         status = "Bağlantı kesildi. Test kapalı."
     }
 
@@ -77,6 +107,105 @@ final class HelloFeature: WatchFeature, ObservableObject {
         status = "Test kapalı."
     }
 
+    func startPanel() async {
+        guard !panelEnabled, panelPermission == nil, host?.isPaired == true,
+              UIApplication.shared.applicationState == .active else {
+            if !panelEnabled && panelPermission == nil { panelStatus = "Önce saati bağlayın." }
+            return
+        }
+        let token = UUID()
+        panelPermission = token
+        panelStatus = "Bildirim izni kontrol ediliyor."
+        do {
+            let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            guard panelPermission == token else { return }
+            panelPermission = nil
+            guard allowed else {
+                panelStatus = "Bildirim izni yok."
+                return
+            }
+            guard host?.isPaired == true, UIApplication.shared.applicationState == .active else {
+                panelStatus = "Paneli açık uygulamada yeniden etkinleştirin."
+                return
+            }
+            panelEnabled = true
+            panelStatus = "Panel açık. Süre sınırı yok; bağlı oturum boyunca çalışır."
+        } catch {
+            guard panelPermission == token else { return }
+            panelPermission = nil
+            panelStatus = "Bildirim izni alınamadı."
+        }
+    }
+
+    func stopPanel() {
+        panelPermission = nil
+        panelEnabled = false
+        panelStatus = "Panel kapalı."
+    }
+
+    fileprivate func choosePanelCommand(_ id: String, enabled: Bool) {
+        guard UIApplication.shared.applicationState == .active,
+              Self.panelCommands.contains(where: { $0.id == id }), id != "test" else { return }
+        if enabled { panelAllowed.insert(id) } else { panelAllowed.remove(id) }
+    }
+
+    private func handlePanel(_ message: [String: Any], id: String, bridge: WatchAppBridge) async {
+        func reply(_ text: String) {
+            bridge.send(["t": "gt4_ack", "id": id, "s": text])
+        }
+        guard panelEnabled, host?.isPaired == true else {
+            reply("iPhone panelini ac")
+            return
+        }
+        guard let key = message["cmd"] as? String, let command = Self.panelCommands.first(where: { $0.id == key }),
+              panelAllowed.contains(key) else {
+            reply("Komut etkin degil")
+            return
+        }
+
+        // Fresh, unique requests only. No retry, no queue of vehicle commands.
+        let parts = id.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              parts[0].count == 13, let milliseconds = Double(String(parts[0])),
+              !parts[1].isEmpty, parts[1].count <= 8,
+              parts[1].utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
+              abs(Date().timeIntervalSince1970 - milliseconds / 1000) <= 20 else {
+            reply("Istek eski veya gecersiz")
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        panelSeen = panelSeen.filter { now - $0.value < 90 }
+        guard panelSeen[id] == nil else {
+            reply("Tekrar engellendi")
+            return
+        }
+        guard !panelBusy, (panelLastSend.map({ now - $0 >= 3 }) ?? true),
+              panelSeen.count < 128 else {
+            reply("Bekleyip tekrar dene")
+            return
+        }
+        panelSeen[id] = now
+        panelLastSend = now
+        panelBusy = true
+        defer { panelBusy = false }
+
+        let content = UNMutableNotificationContent()
+        content.title = command.title
+        content.body = key == "test" ? "Saatten V4 kilit ekranı testi." : "Saatten istek: " + command.label
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: "gt4-v4-" + id, content: content, trigger: nil)
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            if panelEnabled { panelStatus = "Bildirim kabul edildi: " + command.label + ". Kestirme/araç sonucu doğrulanmadı." }
+            reply("Istek gonderildi")
+            host?.log(.info, "GT4 V4: notification scheduled: " + key + " (result not verified)")
+        } catch {
+            if panelEnabled { panelStatus = "Bildirim gönderilemedi." }
+            reply("Bildirim hatasi")
+            host?.log(.error, "GT4 V4: notification scheduling failed")
+        }
+    }
+
     func sections() -> AnyView {
         AnyView(GT4TestSection(feature: self))
     }
@@ -91,13 +220,18 @@ final class HelloFeature: WatchFeature, ObservableObject {
 
         guard package == testPackage,
               let type = message["t"] as? String,
-              type == "gt4_ping" || type == "gt4_test",
+              type == "gt4_ping" || type == "gt4_test" || type == "gt4_command",
               let id = message["id"] as? String, !id.isEmpty, id.utf8.count <= 64,
               let bridge = host?.bridge(for: package) else { return false }
 
         if type == "gt4_ping" {
             bridge.send(["t": "gt4_ack", "id": id, "s": "iPhone yanit verdi"])
             host?.log(.info, "GT4: ping received")
+            return true
+        }
+
+        if type == "gt4_command" {
+            await handlePanel(message, id: id, bridge: bridge)
             return true
         }
 
@@ -165,6 +299,36 @@ private struct GT4TestSection: View {
             Button("Kimliği kopyala") {
                 UIPasteboard.general.string = WatchAppBridge.phonePackage
             }
+            Text("Tesla GT4 V4")
+                .font(.headline)
+            Button("Sürekli paneli etkinleştir") {
+                Task { await feature.startPanel() }
+            }
+            .disabled(feature.panelEnabled)
+            Button("Sürekli paneli kapat", role: .destructive) { feature.stopPanel() }
+            Text(feature.panelStatus)
+                .font(.footnote)
+            ForEach(HelloFeature.panelCommands) { command in
+                if command.id == "test" {
+                    VStack(alignment: .leading) {
+                        Text(command.label)
+                        Text(command.title).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Toggle(isOn: Binding(
+                        get: { feature.panelAllowed.contains(command.id) },
+                        set: { feature.choosePanelCommand(command.id, enabled: $0) }
+                    )) {
+                        VStack(alignment: .leading) {
+                            Text(command.label)
+                            Text(command.title).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            Text("Önce her bildirim başlığına doğru otomasyonu kurup test edin. Gerçek komutlar başlangıçta kapalıdır.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Button("Testi etkinleştir (1 kez)") { feature.arm() }
             Button("Kilit testini etkinleştir (1 kez)") {
                 Task { await feature.armLock() }
@@ -175,7 +339,7 @@ private struct GT4TestSection: View {
         } header: {
             Text("GT4 Bridge Test")
         } footer: {
-            Text("V3: Normal test iPhone açıkken Kestirmeler’i açar. Kilit testi yalnızca GT4 Kilit Testi başlıklı yerel bildirim gönderir. Otomasyonun çalışmasını iOS belirler. Araç komutu yoktur.")
+            Text("V4: Sürekli panelin zaman sınırı yoktur. Bağlantı kesilirse ya da uygulama yeniden başlarsa güvenlik için kapanır. Bildirim onayı araç sonucu değildir. V3 testleri korundu.")
         }
     }
 }
