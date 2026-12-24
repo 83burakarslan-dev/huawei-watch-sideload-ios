@@ -28,7 +28,7 @@ targets:
     info:
       path: HuaSideload/Info.plist
       properties:
-        CFBundleDisplayName: HuaSideload
+        CFBundleDisplayName: GT4 Bridge
         CFBundleShortVersionString: "1.5.4"
         CFBundleVersion: "15"
         NSBluetoothAlwaysUsageDescription: Needed to connect to your Huawei watch over Bluetooth.
