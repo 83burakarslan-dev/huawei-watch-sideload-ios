@@ -9,7 +9,6 @@ workflows:
       xcode: latest
       vars:
         HUASIDELOAD_BUNDLE_ID: "com.burakarslan.gt4bridge"
-        HUASIDELOAD_TEAM_ID: ""
 
     scripts:
       - name: Install XcodeGen
@@ -19,6 +18,7 @@ workflows:
       - name: Generate Xcode project
         script: |
           set -e
+          export HUASIDELOAD_TEAM_ID=""
           bash ./generate.sh
 
       - name: Build unsigned IPA
