@@ -8,7 +8,7 @@ workflows:
     environment:
       xcode: latest
       vars:
-        HUASIDELOAD_BUNDLE_ID: "com.burakarslan.gt4bridge"
+        HUASIDELOAD_BUNDLE_ID: "com.example.huasideload"
 
     scripts:
       - name: Install XcodeGen
